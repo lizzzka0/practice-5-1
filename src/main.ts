@@ -1,17 +1,13 @@
 import './styles.css';
 import { Book } from './task1-types';
 import { applyFilters, filterByAuthor, filterByMinYear } from './task3-filters';
-import { createBookFromForm } from "./task4-integration";
+import { createBookFromForm } from './task4-integration';
 import { filterByTitle, sortBooks } from './task5-utils';
 import { BookCatalog } from './task6-classes';
 import { Wishlist } from './task7-wishlist';
 import { fetchBooks, saveBook, deleteBook } from './api';
-
-type AsyncState<T> =
-  | { status: 'idle' }
-  | { status: 'loading' }
-  | { status: 'success', data: T }
-  | { status: 'error', message: string };
+import type { AsyncState, BookSource } from './loading';
+import { initApp } from './loading';
 
 let state: AsyncState<Book[]> = { status: 'loading' };
 let errorMessage = '';
@@ -24,21 +20,25 @@ let errorTimeout: ReturnType<typeof setTimeout>;
 let catalog = new BookCatalog('main');
 let wishlist = new Wishlist();
 
-// Загрузка из localStorage (в практике 4-1 переедет в mock-api.ts)
+// Загрузка избранного из localStorage
 const savedWishlist = localStorage.getItem('wishlist');
+
 if (savedWishlist) {
   wishlist = new Wishlist(JSON.parse(savedWishlist));
 }
 
 // ============================================================
-// СОХРАНЕНИЕ (в практике 4-1 переедет в mock-api.ts)
+// СОХРАНЕНИЕ ИЗБРАННОГО
 // ============================================================
 function saveWishlist() {
-  localStorage.setItem('wishlist', JSON.stringify(wishlist.getFavoriteIds()));
+  localStorage.setItem(
+    'wishlist',
+    JSON.stringify(wishlist.getFavoriteIds())
+  );
 }
 
 // ============================================================
-// DOM-элементы
+// DOM-ЭЛЕМЕНТЫ
 // ============================================================
 const bookList = document.querySelector('#bookList') as HTMLDivElement;
 const wishlistContainer = document.querySelector('#wishlistContainer') as HTMLDivElement;
@@ -58,7 +58,9 @@ function createBookCard(book: Book): HTMLDivElement {
   card.className = 'book-card';
 
   const titleEl = document.createElement('h3');
+
   titleEl.textContent = `${book.title} — ${book.authors.join(', ')}${book.year ? `, ${book.year}` : ''}`;
+
   card.append(titleEl);
 
   if (book.rating !== undefined) {
@@ -75,6 +77,7 @@ function createBookCard(book: Book): HTMLDivElement {
     if (state.status !== 'success') return;
 
     const rest = state.data.filter((b) => b.id !== book.id);
+
     try {
       await deleteBook(book.id);
       catalog.removeBook(book.id);
@@ -87,19 +90,24 @@ function createBookCard(book: Book): HTMLDivElement {
 
   card.append(deleteBtn);
 
-
-  // Кнопка «Избранное» 
+  // Кнопка «Избранное»
   const favBtn = document.createElement('button');
-  favBtn.textContent = wishlist.has(book.id) ? '❤️ В избранном' : '🤍 В избранное';
+
+  favBtn.textContent = wishlist.has(book.id)
+    ? '❤️ В избранном'
+    : '🤍 В избранное';
+
   favBtn.addEventListener('click', () => {
     wishlist.toggle(book.id);
     saveWishlist();
     render();
   });
+
   card.append(favBtn);
 
   deleteBtn.disabled = saving;
   favBtn.disabled = saving;
+
   return card;
 }
 
@@ -110,7 +118,8 @@ function renderBooks(books: Book[]) {
   bookList.innerHTML = '';
 
   if (books.length === 0) {
-    bookList.textContent = 'Книги не найдены. Попробуйте изменить фильтры.';
+    bookList.textContent =
+      'Книги не найдены. Попробуйте изменить фильтры.';
     return;
   }
 
@@ -121,6 +130,7 @@ function renderBooks(books: Book[]) {
 
 function renderWishlist() {
   wishlistContainer.innerHTML = '';
+
   const favBooks = wishlist.getFavorites(catalog);
 
   if (favBooks.length === 0) {
@@ -136,14 +146,28 @@ function renderWishlist() {
 // Единая функция обновления вида
 function updateView() {
   const filters: ((book: Book) => boolean)[] = [];
-  if (authorInput.value.trim()) filters.push(filterByAuthor(authorInput.value.trim()));
-  if (yearInput.value) filters.push(filterByMinYear(parseInt(yearInput.value, 10)));
-  if (searchInput.value.trim()) filters.push(filterByTitle(searchInput.value.trim()));
+
+  if (authorInput.value.trim()) {
+    filters.push(filterByAuthor(authorInput.value.trim()));
+  }
+
+  if (yearInput.value) {
+    filters.push(filterByMinYear(parseInt(yearInput.value, 10)));
+  }
+
+  if (searchInput.value.trim()) {
+    filters.push(filterByTitle(searchInput.value.trim()));
+  }
 
   if (state.status !== 'success') return;
+
   const allBooks = catalog.getBooks();
   const filtered = applyFilters(allBooks, filters);
-  const sorted = sortBooks(filtered, sortBySelect.value as 'year' | 'rating');
+
+  const sorted = sortBooks(
+    filtered,
+    sortBySelect.value as 'year' | 'rating'
+  );
 
   renderBooks(sorted);
   renderWishlist();
@@ -154,45 +178,53 @@ function render() {
     errorMessageEl.textContent = errorMessage;
     errorMessageEl.style.display = errorMessage ? 'block' : 'none';
   }
+
   bookList.innerHTML = '';
   wishlistContainer.innerHTML = '';
 
   switch (state.status) {
     case 'idle':
       break;
+
     case 'loading':
       bookList.textContent = 'Загрузка данных...';
       break;
+
     case 'success':
-      catalog = new BookCatalog('main', state.data);
       updateView();
       break;
+
     case 'error': {
       const message = document.createElement('div');
       message.className = 'load-error';
       message.textContent = state.message;
+
       const retryBtn = document.createElement('button');
       retryBtn.textContent = 'Повторить попытку';
-      retryBtn.addEventListener('click', initApp);
+
+      // Практика 5.1: повторная загрузка выбранного источника
+      retryBtn.addEventListener("click", reload);
+
       message.append(document.createElement('br'), retryBtn);
       bookList.append(message);
+
       break;
     }
   }
 }
 
-async function initApp() {
-  state = { status: 'loading' };
-  render();
-  try {
-    const books = await fetchBooks();
-    state = { status: 'success', data: books };
-  } catch (error) {
-    state = { status: 'error', message: error instanceof Error ? error.message : 'Неизвестная ошибка' };
-  }
+// ============================================================
+// ПРАКТИКА 5.1. ПУБЛИКАЦИЯ СОСТОЯНИЯ
+// ============================================================
+function publish(next: AsyncState<Book[]>) {
+  state = next;
+  if (next.status === "success") catalog = new BookCatalog("main", next.data);
   render();
 }
 
+// ============================================================
+// ВРЕМЕННОЕ СООБЩЕНИЕ ОБ ОШИБКЕ
+// ============================================================
 function showTemporaryError(error: unknown): void {
   errorMessage = error instanceof Error
     ? error.message
@@ -207,7 +239,26 @@ function showTemporaryError(error: unknown): void {
   }, 3000);
 }
 
-initApp();
+// ============================================================
+// ПРАКТИКА 5.1. ИСТОЧНИКИ ДАННЫХ
+// ============================================================
+
+// Источник данных из памяти
+const memorySource: BookSource = {
+  async load() {
+    return [{ id: "local-1", title: "Солярис", authors: ["Станислав Лем"] }];
+  },
+};
+
+// Источник данных через HTTP
+const httpSource: BookSource = { load: fetchBooks };
+
+// ============================================================
+// ПРАКТИКА 5.1. ВЫБОР ИСТОЧНИКА И ЗАПУСК
+// ============================================================
+const source: BookSource = httpSource;
+const reload = () => initApp(source, publish);
+void reload();
 
 // ============================================================
 // ОБРАБОТЧИК ФОРМЫ
@@ -217,6 +268,7 @@ form.addEventListener('submit', async (e) => {
   errorMessage = '';
 
   let newBook: Book;
+
   try {
     const formData = new FormData(form);
     newBook = createBookFromForm(formData);
@@ -229,8 +281,14 @@ form.addEventListener('submit', async (e) => {
 
   try {
     const savedBook = await saveBook(newBook);
+
     catalog.addBook(savedBook);
-    state = { status: 'success', data: [...state.data, savedBook] };
+
+    state = {
+      status: 'success',
+      data: [...state.data, savedBook]
+    };
+
     form.reset();
     render();
   } catch (error) {
