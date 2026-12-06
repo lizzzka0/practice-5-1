@@ -30,6 +30,42 @@ function mapToServer(book: Book): BookDTO {
   };
 }
 
+export function parseBookList(raw: unknown): Book[] {
+  if (!Array.isArray(raw)) {
+    throw new Error('books');
+  }
+
+  return raw.map((item, index) => {
+    const path = `books[${index}]`;
+
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+      throw new Error(path);
+    }
+
+    if (typeof item.id !== 'string') {
+      throw new Error(`${path}.id`);
+    }
+
+    if (typeof item.title !== 'string') {
+      throw new Error(`${path}.title`);
+    }
+
+    if (typeof item.author !== 'string') {
+      throw new Error(`${path}.author`);
+    }
+
+    if (typeof item.year !== 'number') {
+      throw new Error(`${path}.year`);
+    }
+
+    if (typeof item.rating !== 'number') {
+      throw new Error(`${path}.rating`);
+    }
+
+    return mapFromServer(item as BookDTO);
+  });
+}
+
 export async function fetchBooks(): Promise<Book[]> {
   const response = await fetch(API_URL);
 
@@ -37,8 +73,8 @@ export async function fetchBooks(): Promise<Book[]> {
     throw new Error(`HTTP ${response.status}`);
   }
 
-  const dtos: BookDTO[] = await response.json();
-  return dtos.map(mapFromServer);
+  const raw: unknown = await response.json();
+  return parseBookList(raw);
 }
 
 export async function saveBook(book: Book): Promise<Book> {
