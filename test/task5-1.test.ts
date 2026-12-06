@@ -39,7 +39,7 @@ import type { Book } from "../src/task1-types";
 // Если поля вашей BookDTO/Book отличаются (например, нет rating) — адаптируйте.
 // ---------------------------------------------------------------------------
 
-const validDto: unknown = {
+const validDto = {
   id: "b-101",
   title: "Солярис",
   author: "Станислав Лем",
@@ -50,7 +50,7 @@ const validDto: unknown = {
 const validBook: Book = {
   id: "b-101",
   title: "Солярис",
-  author: "Станислав Лем",
+  authors: ["Станислав Лем"],
   year: 1961,
   rating: 5,
 };
@@ -69,7 +69,7 @@ describe("parseBookList — маппинг и валидация", () => {
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("b-101");
     expect(result[0].title).toBe("Солярис");
-    expect(result[0].author).toBe("Станислав Лем");
+    expect(result[0].authors).toEqual(["Станислав Лем"]);
   });
 
   it("бросает books[i].field для повреждённой записи", () => {
@@ -94,7 +94,7 @@ describe("parseBookList — маппинг и валидация", () => {
     // Подсказка:
     //   expect(parseBookList([])).toEqual([]);
     //
-    throw new Error("TODO: допишите assert");
+    expect(parseBookList([])).toEqual([]);
   });
 
   it("бросает 'books' если корень не массив", () => {
@@ -109,7 +109,8 @@ describe("parseBookList — маппинг и валидация", () => {
     //   expect(() => parseBookList({})).toThrow("books");
     //   expect(() => parseBookList(42)).toThrow("books");
     //
-    throw new Error("TODO: допишите assert");
+    expect(() => parseBookList({})).toThrow("books");
+    expect(() => parseBookList(42)).toThrow("books");
   });
 });
 
@@ -134,8 +135,21 @@ describe("initApp — сценарий загрузки", () => {
       { status: "success", data: [] },
     ]);
   });
-
+  
   it("показывает один Book после успешной загрузки", async () => {
+  const states: AsyncState<Book[]>[] = [];
+
+  const source: BookSource = {
+    load: async () => [validBook],
+  };
+
+  await initApp(source, s => states.push(s));
+
+  expect(states).toEqual([
+    { status: "loading" },
+    { status: "success", data: [validBook] },
+  ]);
+});
     // TODO: реализуйте проверку
     //
     // Задание:
@@ -151,10 +165,23 @@ describe("initApp — сценарий загрузки", () => {
     //     { status: "success", data: [validBook] },
     //   ]);
     //
-    throw new Error("TODO: допишите тело теста");
-  });
+  it("публикует error при отказе источника", async () => {
+  const states: AsyncState<Book[]>[] = [];
 
-  it("публикует error с сообщением 4.1 при отказе источника", async () => {
+  const source: BookSource = {
+    load: async () => {
+      throw new Error("Источник недоступен");
+    },
+  };
+
+  await initApp(source, s => states.push(s));
+
+  expect(states).toEqual([
+    { status: "loading" },
+    { status: "error", message: "Источник недоступен" },
+  ]);
+});
+
     // TODO: реализуйте проверку
     //
     // Задание:
@@ -174,10 +201,34 @@ describe("initApp — сценарий загрузки", () => {
     //     { status: "error", message: "Сбой сети. Не удалось загрузить книги." },
     //   ]);
     //
-    throw new Error("TODO: допишите тело теста");
-  });
-
   it("повторный вызов после отказа завершается успехом (сценарий Retry)", async () => {
+  const states: AsyncState<Book[]>[] = [];
+
+  let attempts = 0;
+
+  const source: BookSource = {
+    load: async () => {
+      attempts += 1;
+
+      if (attempts === 1) {
+        throw new Error("Источник недоступен");
+      }
+
+      return [];
+    },
+  };
+
+  await initApp(source, s => states.push(s));
+  await initApp(source, s => states.push(s));
+
+  expect(states).toEqual([
+    { status: "loading" },
+    { status: "error", message: "Источник недоступен" },
+    { status: "loading" },
+    { status: "success", data: [] },
+  ]);
+});
+
     // TODO: реализуйте проверку
     //
     // Задание:
@@ -210,6 +261,4 @@ describe("initApp — сценарий загрузки", () => {
     //     { status: "success", data: [] },
     //   ]);
     //
-    throw new Error("TODO: допишите тело теста");
-  });
 });
